@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文章轉動畫影片工作台</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  /* ===== 基礎重置（對應原 Tailwind preflight 中本頁會用到的部分） ===== */
+  *,::before,::after{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}
+  html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif,system-ui,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}
+  body,h1,h2,p{margin:0}
+  h1,h2{font-size:inherit;font-weight:inherit}
+  body{line-height:inherit}
+  summary{display:list-item}
+  iframe,svg{display:block;vertical-align:middle}
+  button,input,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}
+  button,select{text-transform:none}
+  button{-webkit-appearance:button;appearance:button;background-color:transparent;background-image:none;cursor:pointer}
+  button:disabled{cursor:default}
+  textarea{resize:vertical}
+  input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}
+  [hidden]{display:none}
+
+  /* ===== 頁面整體 ===== */
+  body{font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:#F7EFDF;color:#4A3B2F;min-height:100vh}
+  .topbar,main{position:relative;z-index:1}
+  .bg-deco{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+
+  /* 頂部提示列 */
+  .topbar{background:#4A3B2F;color:#fff;font-size:.875rem;line-height:1.25rem;padding:.5rem 1rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem}
+  .topbar-actions{display:flex;align-items:center;gap:.75rem}
+  .saved{font-size:.75rem;line-height:1rem;transition-property:opacity;transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:.15s}
+  .saved-ok{color:#6ee7b7}
+  .saved-warn{color:#fcd34d}
+  .btn-reset{border-radius:.5rem;border:1px solid rgba(255,255,255,.4);padding:.25rem .75rem;font-size:.75rem;line-height:1rem;font-weight:700}
+  .btn-reset:hover{background-color:rgba(255,255,255,.1)}
+
+  /* 版面容器與標題 */
+  .wrap{max-width:64rem;margin-left:auto;margin-right:auto;padding:1rem}
+  .page-header{margin-bottom:1.5rem}
+  .page-title{font-size:1.5rem;line-height:2rem;font-weight:900}
+  .page-sub{margin-top:.5rem;color:#7A6552}
+  .section-title{font-size:1.25rem;line-height:1.75rem;font-weight:900}
+  .tabs{display:flex;gap:.5rem;margin-bottom:1.5rem}
+  .tab{flex:1 1 0%}
+  @media (min-width:768px){
+    .wrap{padding:2rem}
+    .page-title{font-size:1.875rem;line-height:2.25rem}
+  }
+
+  /* 垂直間距（子元素之間） */
+  .stack-lg>:not([hidden])~:not([hidden]){margin-top:1.25rem}
+  .stack-sm>:not([hidden])~:not([hidden]){margin-top:.75rem}
+
+  /* 色彩與文字小元件 */
+  .muted{color:#7A6552}
+  .center{text-align:center}
+  .hint{font-size:.875rem;line-height:1.25rem;color:#7A6552;margin-bottom:.5rem}
+  .notice{font-size:.875rem;line-height:1.25rem;font-weight:700;margin-bottom:.25rem}
+  .flag-note{font-size:.75rem;line-height:1rem;color:#b45309}
+  .msg{font-size:.875rem;line-height:1.25rem}
+  .msg-ok{color:#047857;font-weight:700}
+  .msg-err{color:#dc2626;font-weight:700}
+  .status-note{font-size:.75rem;line-height:1rem}
+
+  /* 表單 */
+  textarea,select{border:2px solid #E6D8BD;border-radius:12px;padding:12px;width:100%;background:#FFFCF5}
+  textarea:focus,select:focus,button:focus-visible{outline:3px solid #E8B04B;outline-offset:2px}
+  .textarea-sm{font-size:.75rem;line-height:1rem}
+  .form-grid{display:grid;gap:1rem}
+  @media (min-width:768px){ .form-grid{grid-template-columns:repeat(3,minmax(0,1fr))} }
+  .field{display:block}
+  .field-label{font-weight:700;font-size:.875rem;line-height:1.25rem}
+  .adv{border-radius:.75rem;border:2px solid #E6D8BD;padding:.75rem;background:#FBF4E4}
+  .adv-summary{cursor:pointer;font-weight:700}
+  .adv-note{font-size:.75rem;line-height:1rem;color:#7A6552;margin-top:.5rem;margin-bottom:.5rem}
+  .prompt-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin-top:.5rem}
+  .parse-row{display:flex;align-items:center;gap:.75rem;margin-top:.75rem}
+
+  /* 按鈕 */
+  .btn{border-radius:12px;padding:10px 18px;font-weight:700;transition:transform .1s}
+  .btn:active{transform:scale(.97)}
+  .btn-main{background:#A8603C;color:#fff}
+  .btn-sub{background:#FFFCF5;border:2px solid #A8603C;color:#A8603C}
+  .btn-warm{background:#E8B04B;color:#4A3B2F}
+  .btn-sm{font-size:.875rem;line-height:1.25rem}
+  .btn-lg{font-size:1.125rem;line-height:1.75rem}
+  .btn-block{width:100%}
+  .btn-tall{padding-top:1rem;padding-bottom:1rem}
+  .btn-gap{margin-top:.5rem}
+  .tab-on{background:#A8603C;color:#fff}
+  .tab-off{background:#FFFCF5;color:#7A6552}
+
+  /* 卡片 */
+  .card{background:#FFFCF5;border-radius:18px;padding:20px;box-shadow:0 1px 0 #E6D8BD}
+  .grid-2{display:grid;gap:1rem}
+  @media (min-width:768px){ .grid-2{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  .card-head{display:flex;align-items:center;justify-content:space-between}
+  .scene-no{font-weight:900;font-size:1.125rem;line-height:1.75rem}
+  .narration{font-size:1.125rem;line-height:1.625}
+  .visual-note{font-size:.75rem;line-height:1rem;color:#7A6552}
+  .badge{font-size:.75rem;line-height:1rem;font-weight:700;padding:.25rem .75rem;border-radius:9999px}
+  .badge-typography{background:#fef3c7;color:#92400e}
+  .badge-chart{background:#d1fae5;color:#065f46}
+  .badge-svg{background:#e0f2fe;color:#075985}
+
+  /* Step 3 */
+  .dl-grid{margin-top:.75rem;font-size:.875rem;line-height:1.25rem}
+  .opt-title{font-weight:700;margin-bottom:.5rem}
+  .rec-options{margin-top:.75rem;display:flex;flex-wrap:wrap;align-items:center;column-gap:1.25rem;row-gap:.5rem}
+  .inline-field{display:flex;align-items:center;gap:.5rem}
+  .clickable{cursor:pointer}
+  .num-input{width:4rem;border:2px solid #E6D8BD;border-radius:.5rem;padding:.25rem .5rem;text-align:center;background:#FFFCF5}
+  .check{width:1rem;height:1rem}
+  .scene-title{font-weight:700}
+  .scene-narration{font-weight:400;font-size:.875rem;line-height:1.25rem;color:#7A6552}
+  .btn-row{display:flex;flex-wrap:wrap;gap:.5rem}
+  .stage{position:relative;overflow:hidden;background:#000;border-radius:12px}
+  .stage iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff}
+
+  /* 錄影容器與提示訊息 */
+  #rec{position:fixed;inset:0;z-index:50;background:#000;overflow:hidden;cursor:none}
+  #recStage{position:absolute;inset:0}
+  #toast{position:fixed;top:3.5rem;left:50%;transform:translateX(-50%);background:#4A3B2F;color:#fff;padding:.5rem 1rem;border-radius:.75rem;font-size:.875rem;line-height:1.25rem;z-index:60}
+
+  /* 狀態：由 JavaScript 以 classList 切換 */
+  .hidden{display:none}
+
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<!-- 背景幾何線條裝飾 -->
+<svg class="bg-deco" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none" stroke-linecap="round">
+  <g stroke="#C9A27A" stroke-width="1.5" opacity=".45">
+    <line x1="-40" y1="620" x2="620" y2="-40"/>
+    <line x1="-40" y1="700" x2="700" y2="-40"/>
+    <line x1="820" y1="940" x2="1480" y2="280"/>
+    <line x1="900" y1="940" x2="1480" y2="360"/>
+    <line x1="980" y1="940" x2="1480" y2="440"/>
+  </g>
+  <g stroke="#A8603C" stroke-width="1.5" opacity=".28">
+    <circle cx="1240" cy="150" r="190"/>
+    <circle cx="1240" cy="150" r="130"/>
+    <circle cx="1240" cy="150" r="70"/>
+    <circle cx="170" cy="780" r="150"/>
+    <circle cx="170" cy="780" r="90"/>
+  </g>
+  <g stroke="#B8946B" stroke-width="1.2" opacity=".4">
+    <line x1="60" y1="0" x2="60" y2="900"/>
+    <line x1="1380" y1="0" x2="1380" y2="900"/>
+    <line x1="0" y1="110" x2="1440" y2="110" stroke-dasharray="2 10"/>
+    <line x1="0" y1="800" x2="1440" y2="800" stroke-dasharray="2 10"/>
+  </g>
+  <g stroke="#A8603C" stroke-width="1.5" opacity=".3">
+    <polygon points="1100,820 1200,660 1300,820"/>
+    <rect x="300" y="60" width="120" height="120" transform="rotate(18 360 120)"/>
+  </g>
+  <g stroke="#A8603C" stroke-width="2" opacity=".4">
+    <path d="M700 60v24M688 72h24"/>
+    <path d="M1010 470v24M998 482h24"/>
+    <path d="M240 440v24M228 452h24"/>
+  </g>
+</svg>
+<div class="topbar">
+  <span>🔒 所有資料與腳本皆保存在您的瀏覽器本機中，不會上傳至任何伺服器</span>
+  <span class="topbar-actions">
+    <span id="saved" class="saved saved-ok" style="opacity:0" aria-live="polite">✓ 進度已自動儲存於本機</span>
+    <button id="resetAll" class="btn-reset">清空並開始新專案</button>
+  </span>
+</div>
+
+<main class="wrap">
+  <header class="page-header">
+    <h1 class="page-title">文章轉動畫影片工作台</h1>
+    <p class="page-sub">三步驟：請 AI 拆分鏡 → 請 AI 寫每一幕動畫 → 預覽並錄成影片。跟著頁籤走就可以了。</p>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button class="btn tab" data-tab="1">Step 1　貼文章、設定風格</button>
+    <button class="btn tab" data-tab="2">Step 2　分鏡卡片與動畫</button>
+    <button class="btn tab" data-tab="3">Step 3　預覽與錄影</button>
+  </nav>
+
+  <!-- STEP 1 -->
+  <section id="s1" class="card stack-lg">
+    <div>
+      <h2 class="section-title">先把文章貼進來</h2>
+      <p class="hint">任何文章都可以，長一點也沒關係。</p>
+      <textarea id="article" rows="10" placeholder="在這裡貼上你的文章……"></textarea>
+    </div>
+    <div class="form-grid">
+      <label class="field"><span class="field-label">影片比例</span>
+        <select id="ratio"><option value="16:9">16:9 橫式</option><option value="9:16">9:16 直式短影音</option></select></label>
+      <label class="field"><span class="field-label">整體視覺色系</span>
+        <select id="theme"><option value="mono">極簡黑白</option><option value="navy">科技深藍</option><option value="warm">溫暖米白</option><option value="pop">活力撞色</option></select></label>
+      <label class="field"><span class="field-label">影片節奏</span>
+        <select id="pace"><option>每幕約 3-5 秒</option></select></label>
+    </div>
+    <details id="adv" class="adv">
+      <summary class="adv-summary">進階：檢視與微調 AI 導演指令</summary>
+      <p class="adv-note">完整指令會隨上方設定即時更新。你可以直接在框內修改（例如調整風格描述或字數限制），按下複製時會使用這裡的最終內容。</p>
+      <textarea id="directorText" rows="12" class="textarea-sm"></textarea>
+      <div class="prompt-actions">
+        <button id="resetPrompt" class="btn btn-sub btn-sm">還原為自動組合的指令</button>
+        <span id="editedFlag" class="flag-note"></span>
+      </div>
+    </details>
+    <button id="genDirector" class="btn btn-main btn-block btn-lg btn-tall">生成並複製「導演腳本指令」</button>
+    <div id="directorOut" class="hidden">
+      <p class="notice">已複製！接下來把它貼給任何 AI（Claude、ChatGPT、Gemini 都可以），再把 AI 回覆的 JSON 帶到 Step 2。</p>
+      <button class="btn btn-warm btn-gap" id="toStep2">我拿到 JSON 了，前往 Step 2</button>
+    </div>
+  </section>
+
+  <!-- STEP 2 -->
+  <section id="s2" class="hidden stack-lg">
+    <div class="card">
+      <h2 class="section-title">貼上 AI 回覆的分鏡 JSON</h2>
+      <p class="hint">就算 AI 多加了 ```json 之類的標記也沒關係，我會自動清掉。</p>
+      <textarea id="jsonIn" rows="8" placeholder='[{"scene_number":1, ...}]'></textarea>
+      <div class="parse-row">
+        <button id="parseBtn" class="btn btn-main">解析腳本</button>
+        <span id="parseMsg" class="msg"></span>
+      </div>
+    </div>
+    <div id="cards" class="grid-2"></div>
+    <div id="goStep3" class="hidden center"><button class="btn btn-warm btn-lg" id="toStep3">前往 Step 3 預覽</button></div>
+  </section>
+
+  <!-- STEP 3 -->
+  <section id="s3" class="hidden stack-lg">
+    <div class="card">
+      <h2 class="section-title">下載方式</h2>
+      <div class="grid-2 dl-grid">
+        <div><p class="opt-title">選項 A：自己錄影／剪輯</p>
+          <button id="zipAll" class="btn btn-sub">打包下載全部 HTML</button></div>
+        <div><p class="opt-title">選項 B：網頁內建錄影</p>
+          <p class="muted">按各分鏡的「錄製本幕影片」，在分享視窗選擇「此分頁」並允許，之後畫面會自動全螢幕、錄製約 7 秒、自動下載 .mp4（瀏覽器不支援時為 .webm）。錄影期間請不要動滑鼠或按鍵。</p>
+          <div class="rec-options">
+            <label class="inline-field">每幕錄影長度
+              <input id="recSec" type="number" min="3" max="30" value="7" class="num-input"> 秒</label>
+            <label class="inline-field clickable"><input id="recShot" type="checkbox" class="check">錄影結束時同時保存該幕截圖（.png，方便剪輯時延長畫面）</label>
+          </div></div>
+      </div>
+    </div>
+    <div id="previews" class="grid-2"></div>
+    <p id="emptyPrev" class="card center muted">還沒有貼上任何動畫程式碼。回到 Step 2，把 AI 寫好的 HTML 貼進分鏡卡片。</p>
+  </section>
+</main>
+
+<!-- 純淨錄影容器：只放動畫 iframe，沒有任何按鈕或文字 -->
+<div id="rec" class="hidden"><div id="recStage"></div></div>
+<div id="toast" class="hidden"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const THEMES = {
+  mono:{n:"極簡黑白",d:"白底(#FFFFFF)搭配黑字(#111111)與一種中灰(#888888)，不使用其他顏色"},
+  navy:{n:"科技深藍",d:"深藍底(#0B1B3A)、白字、青藍強調色(#2DD4FF)"},
+  warm:{n:"溫暖米白",d:"米白底(#FAF3E6)、深棕字(#3A2E26)、柔和橙黃強調色(#E8A33D)"},
+  pop:{n:"活力撞色",d:"亮黃底(#FFE14D)、黑字、洋紅(#FF2E88)與寶藍(#2A4BFF)撞色塊"}
+};
+const TYPES = {typography:["動態文字排版","badge-typography"],chart:["數據圖表動畫","badge-chart"],svg:["幾何/插畫 SVG","badge-svg"]};
+const KEY="a2v";
+let scenes=[], htmls={}, tab=1, promptEdited=false, stored={}, savedT;
+try{ stored=JSON.parse(localStorage.getItem(KEY)||"{}")||{}; }catch(e){}
+scenes=stored.scenes||[]; htmls=stored.htmls||{}; tab=stored.tab||1; promptEdited=!!stored.edited;
+function save(){
+  const ind=$("#saved");
+  try{
+    localStorage.setItem(KEY,JSON.stringify({article:$("#article").value,ratio:$("#ratio").value,theme:$("#theme").value,pace:$("#pace").value,
+      prompt:$("#directorText").value,edited:promptEdited,jsonIn:$("#jsonIn").value,scenes,htmls,tab}));
+    ind.textContent="✓ 進度已自動儲存於本機"; ind.className="saved saved-ok";
+  }catch(e){ ind.textContent="⚠ 無法儲存（空間不足或被瀏覽器禁用）"; ind.className="saved saved-warn"; }
+  ind.style.opacity=1; clearTimeout(savedT); savedT=setTimeout(()=>ind.style.opacity=0,2000);
+}
+const esc = t => String(t??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.remove("hidden"); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.add("hidden"),2200); }
+async function copy(text){
+  try{ await navigator.clipboard.writeText(text); toast("已複製到剪貼簿 ✓"); return true; }catch(e){}
+  const ta=document.createElement("textarea"); ta.value=text; document.body.appendChild(ta); ta.select();
+  let ok=false; try{ ok=document.execCommand("copy"); }catch(e){} ta.remove();
+  toast(ok?"已複製到剪貼簿 ✓":"複製失敗，請手動選取文字複製"); return ok;
+}
+function dl(blob,name){ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); }
+function dims(){ return $("#ratio").value==="9:16"?{w:720,h:1280,l:"9:16 直式"}:{w:1280,h:720,l:"16:9 橫式"}; }
+
+/* Tabs */
+function go(n){
+  tab=n; save();
+  [1,2,3].forEach(i=>{ $("#s"+i).classList.toggle("hidden",i!==n); const b=document.querySelector(`[data-tab="${i}"]`); b.className="btn tab "+(i===n?"tab-on":"tab-off"); });
+  if(n===3) renderPreviews();
+}
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>go(+b.dataset.tab));
+
+/* Step 1 */
+function directorPrompt(){
+  const t=THEMES[$("#theme").value];
+  return `請你扮演一位專業的「動畫分鏡導演」。請把下方文章拆解為數個分鏡（建議 6～12 幕，每幕約 3-5 秒），並嚴格只輸出一個純 JSON 陣列，不要輸出任何說明、問候或 JSON 以外的文字（最多允許包在 \`\`\`json 標記內）。
+
+【影片設定】
+- 影片比例：${dims().l}
+- 視覺色系：${t.n}（${t.d}）
+- 節奏：每幕約 3-5 秒
+
+【JSON 每個物件必須包含以下欄位】
+- "scene_number": 幕數（從 1 開始的整數）
+- "narration": 旁白或重點字幕，為避免畫面擁擠，每幕必須在 25 個中文字以內
+- "visual_type": 由你根據內容判斷最適合的動畫類型，只能從以下三選一：
+    "typography"（動態文字排版）、"chart"（數據圖表動畫）、"svg"（幾何或插畫 SVG 動圖）
+- "visual_prompt": 具體的畫面動態與轉場描述（元素如何進場、強調、退場）
+
+【輸出範例】
+[{"scene_number":1,"narration":"每天多睡 30 分鐘，效率提升 20%","visual_type":"chart","visual_prompt":"長條圖由左至右生長，數字從 0 跳動到 20%"}]
+
+【文章內容】
+${$("#article").value.trim()||"（請在此貼上文章）"}`;
+}
+function syncPrompt(){
+  if(promptEdited){ $("#editedFlag").textContent="你已手動修改指令，上方設定變更不會覆蓋它；按「還原」可重新套用。"; return; }
+  $("#directorText").value=directorPrompt(); $("#editedFlag").textContent="";
+}
+["article","ratio","theme","pace"].forEach(id=>{ const e=$("#"+id); e.addEventListener("input",()=>{ syncPrompt(); save(); }); e.addEventListener("change",()=>{ syncPrompt(); save(); }); });
+$("#directorText").addEventListener("input",()=>{ promptEdited=$("#directorText").value!==directorPrompt(); $("#editedFlag").textContent=promptEdited?"你已手動修改指令，上方設定變更不會覆蓋它；按「還原」可重新套用。":""; save(); });
+$("#resetPrompt").onclick=()=>{ promptEdited=false; syncPrompt(); save(); toast("已還原為自動組合的指令"); };
+$("#jsonIn").addEventListener("input",save);
+$("#genDirector").onclick=()=>{
+  if(!$("#article").value.trim() && !promptEdited){ toast("請先貼上文章喔"); $("#article").focus(); return; }
+  copy($("#directorText").value); $("#directorOut").classList.remove("hidden"); save();
+};
+$("#toStep2").onclick=()=>go(2);
+
+/* Step 2 */
+function cleanJSON(raw){
+  let t=raw.replace(/```[a-zA-Z]*/g,"").replace(/```/g,"").replace(/[“”]/g,'"').trim();
+  const a=t.indexOf("["), b=t.lastIndexOf("]");
+  if(a<0||b<a) throw new Error("找不到 JSON 陣列（應以 [ 開頭、] 結尾）");
+  t=t.slice(a,b+1).replace(/,\s*([\]}])/g,"$1");
+  return JSON.parse(t);
+}
+$("#parseBtn").onclick=()=>{
+  const msg=$("#parseMsg");
+  try{
+    const arr=cleanJSON($("#jsonIn").value);
+    if(!Array.isArray(arr)||!arr.length) throw new Error("陣列是空的");
+    scenes=arr.map((o,i)=>({scene_number:o.scene_number??i+1,narration:o.narration||"",visual_type:TYPES[o.visual_type]?o.visual_type:"typography",visual_prompt:o.visual_prompt||""}));
+    htmls={}; save(); msg.textContent=`解析成功，共 ${scenes.length} 幕 ✓`; msg.className="msg msg-ok"; renderCards();
+  }catch(e){ msg.textContent="解析失敗："+e.message+"。請確認貼的是完整的 JSON。"; msg.className="msg msg-err"; }
+};
+function animPrompt(s){
+  const t=THEMES[$("#theme").value], d=dims();
+  const spec={
+    typography:"【類型：動態文字排版】著重文字的律動（逐行/逐詞進場、縮放、位移）與重點色塊強調（用色塊或底線標示關鍵詞）。",
+    chart:"【類型：數據圖表動畫】著重純 CSS 或內嵌 SVG 繪製的動態長條圖、折線或圓環，以及數字由 0 跳動到目標值的效果（用 JavaScript 計數）。數據請依旁白合理推定，並標示清楚的單位與標題。",
+    svg:"【類型：幾何/插畫 SVG 動圖】著重簡潔的幾何圖形與線條，使用 SVG 的 stroke-dasharray / stroke-dashoffset 做描邊繪製動畫，再讓圖形填色或位移，保持畫面簡潔。"
+  }[s.visual_type];
+  return `請幫我寫第 ${s.scene_number} 幕的動畫網頁。只輸出一份完整的單一 HTML 程式碼（放在一個程式碼區塊內），不要多餘解說。
+
+【本幕內容】
+- 旁白/字幕：${s.narration}
+- 畫面動態描述：${s.visual_prompt}
+- 色系：${t.n}（${t.d}）
+- 畫面比例：${d.l}（設計基準 ${d.w}×${d.h}，但必須用相對單位自適應任何視窗）
+
+${spec}
+
+【防破版鐵律（必須全部遵守）】
+1. 輸出單一 HTML 檔案，CSS 與 JS 全部內嵌，不依賴任何外部圖片網址或外部資源。
+2. 畫布與防溢出：body 必須設定 margin: 0; overflow: hidden; width: 100vw; height: 100vh; 並使用 Flexbox（display: flex; flex-direction: column; justify-content: center; align-items: center;）置中對齊。內部容器必須保留至少 10% 的安全邊距（padding: 10%），並使用 box-sizing: border-box，嚴禁任何元素超出可視範圍。
+3. 文字防重疊與響應式字體：字體大小必須使用相對單位（clamp()、vw 或 vh），並設定 word-break: break-word; 與 line-height 1.4～1.6。不同階段出現的文字，必須透過獨立區塊排版，或先完整淡出（opacity: 0）退場後，下一個元素才能進場，絕對禁止多段文字重疊。
+4. 動畫節奏：網頁載入後自動播放，總長約 4～5 秒的流暢動態（使用 CSS @keyframes 或標準 Web Animations API）。動畫結束後必須停留在最完整的最終畫面（animation-fill-mode: forwards），不要無限循環或閃爍，方便錄影剪輯。
+5. 以上規範優先於任何美術效果；若兩者衝突，請選擇不破版的做法。`;
+}
+function renderCards(){
+  const box=$("#cards"); box.innerHTML="";
+  scenes.forEach((s,i)=>{
+    const [lab,cls]=TYPES[s.visual_type];
+    const el=document.createElement("div"); el.className="card stack-sm";
+    el.innerHTML=`<div class="card-head"><span class="scene-no">第 ${esc(s.scene_number)} 幕</span><span class="badge ${cls}">${lab}</span></div>
+      <p class="narration">${esc(s.narration)}</p>
+      <p class="visual-note">${esc(s.visual_prompt)}</p>
+      <button class="btn btn-main btn-block" data-copy="${i}">複製本幕動畫指令</button>
+      <textarea rows="3" class="textarea-sm" data-html="${i}" placeholder="把 AI 寫好的 HTML 程式碼貼回這裡">${esc(htmls[i]||"")}</textarea>
+      <p class="status-note" data-st="${i}">${htmls[i]?"✓ 已貼上":""}</p>`;
+    box.appendChild(el);
+  });
+  box.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>copy(animPrompt(scenes[+b.dataset.copy])));
+  box.querySelectorAll("[data-html]").forEach(t=>t.oninput=()=>{
+    const i=+t.dataset.html, v=t.value.trim();
+    if(v) htmls[i]=extractHTML(v); else delete htmls[i];
+    box.querySelector(`[data-st="${i}"]`).textContent=v?"✓ 已貼上":""; save();
+  });
+  $("#goStep3").classList.toggle("hidden",!scenes.length);
+}
+function extractHTML(v){
+  const m=v.match(/```(?:html)?\s*([\s\S]*?)```/i); return (m?m[1]:v).trim();
+}
+$("#toStep3").onclick=()=>go(3);
+
+/* Step 3 */
+function fit(stage){
+  const {w,h}=dims(); const f=stage.querySelector("iframe");
+  const sc=stage.clientWidth/w; f.style.width=w+"px"; f.style.height=h+"px"; f.style.transform=`scale(${sc})`; stage.style.height=(h*sc)+"px";
+}
+function renderPreviews(){
+  const box=$("#previews"); box.innerHTML="";
+  const ids=Object.keys(htmls).map(Number).sort((a,b)=>a-b);
+  $("#emptyPrev").classList.toggle("hidden",ids.length>0);
+  ids.forEach(i=>{
+    const s=scenes[i]; if(!s) return;
+    const el=document.createElement("div"); el.className="card stack-sm";
+    el.innerHTML=`<div class="scene-title">第 ${esc(s.scene_number)} 幕　<span class="scene-narration">${esc(s.narration)}</span></div>
+      <div class="stage"><iframe sandbox="allow-scripts" title="scene ${i+1}"></iframe></div>
+      <div class="btn-row">
+        <button class="btn btn-sub btn-sm" data-re="${i}">重新播放</button>
+        <button class="btn btn-sub btn-sm" data-one="${i}">下載單一 HTML</button>
+        <button class="btn btn-warm btn-sm" data-rec="${i}">錄製本幕影片</button></div>`;
+    box.appendChild(el);
+    const stage=el.querySelector(".stage"); stage.querySelector("iframe").srcdoc=htmls[i]; fit(stage);
+  });
+  box.querySelectorAll("[data-re]").forEach(b=>b.onclick=()=>{ const f=b.closest(".card").querySelector("iframe"); f.srcdoc=""; setTimeout(()=>f.srcdoc=htmls[+b.dataset.re],30); });
+  box.querySelectorAll("[data-one]").forEach(b=>b.onclick=()=>{ const i=+b.dataset.one; dl(new Blob([htmls[i]],{type:"text/html"}),`scene-${String(scenes[i].scene_number).padStart(2,"0")}.html`); });
+  box.querySelectorAll("[data-rec]").forEach(b=>b.onclick=()=>startRec(+b.dataset.rec));
+}
+window.addEventListener("resize",()=>document.querySelectorAll("#previews .stage").forEach(fit));
+$("#zipAll").onclick=async()=>{
+  const ids=Object.keys(htmls); if(!ids.length){ toast("還沒有可打包的動畫"); return; }
+  if(typeof JSZip==="undefined"){ toast("JSZip 載入失敗，請檢查網路"); return; }
+  const z=new JSZip(); ids.forEach(i=>z.file(`scene-${String(scenes[i].scene_number).padStart(2,"0")}.html`,htmls[i]));
+  dl(await z.generateAsync({type:"blob"}),"animation-scenes.zip");
+};
+
+/* Recorder：純淨全螢幕、MP4 優先、定時自動停止 */
+const RKEY="a2v_rec";
+try{ const r=JSON.parse(localStorage.getItem(RKEY)||"{}"); if(r.sec) $("#recSec").value=r.sec; $("#recShot").checked=!!r.shot; }catch(e){}
+function saveRec(){ try{ localStorage.setItem(RKEY,JSON.stringify({sec:$("#recSec").value,shot:$("#recShot").checked})); }catch(e){} }
+$("#recSec").addEventListener("input",saveRec); $("#recShot").addEventListener("change",saveRec);
+function recMs(){ const v=parseFloat($("#recSec").value); return (v>=1&&v<=60?v:7)*1000; }   // 預設 7 秒
+let shotVideo=null;
+function captureShot(){
+  try{
+    const v=shotVideo, f=$("#recStage iframe"); if(!v||!v.videoWidth||!f) return;
+    const r=f.getBoundingClientRect(), k=v.videoWidth/innerWidth;
+    const c=document.createElement("canvas"); c.width=Math.round(r.width*k); c.height=Math.round(r.height*k);
+    c.getContext("2d").drawImage(v,r.left*k,r.top*k,r.width*k,r.height*k,0,0,c.width,c.height);
+    const name=`scene-${String(scenes[recIdx].scene_number).padStart(2,"0")}.png`;
+    c.toBlob(b=>{ if(b) dl(b,name); },"image/png");
+  }catch(e){}
+}
+function finishRec(){ if($("#recShot").checked) captureShot(); stopRec(); }
+let mr=null, chunks=[], stream=null, recIdx=0, recBusy=false, recEnding=false;
+function recMime(){ return ["video/mp4;codecs=avc1","video/mp4","video/webm;codecs=vp9","video/webm"].find(m=>MediaRecorder.isTypeSupported(m))||""; }
+function layoutRec(){
+  const {w,h}=dims(); const f=$("#recStage iframe"); if(!f) return;
+  const sc=Math.min(innerWidth/w,innerHeight/h);
+  f.style.cssText=`position:absolute;border:0;width:${w}px;height:${h}px;transform:scale(${sc});transform-origin:0 0;left:${(innerWidth-w*sc)/2}px;top:${(innerHeight-h*sc)/2}px;background:#fff`;
+}
+function closeRec(){
+  $("#rec").classList.add("hidden"); $("#recStage").innerHTML=""; recBusy=false;
+  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+}
+function stopRec(){ if(mr&&mr.state!=="inactive"){ recEnding=true; mr.stop(); } }
+async function startRec(i){
+  if(recBusy) return;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getDisplayMedia||!window.MediaRecorder){ toast("此瀏覽器不支援錄影，請改用最新版 Chrome 或 Edge"); return; }
+  recIdx=i; recBusy=true; recEnding=false;
+  try{ stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:30},audio:false,preferCurrentTab:true}); }
+  catch(e){ recBusy=false; toast("已取消錄影，或被瀏覽器阻擋（請用下載的檔案開啟，並選「此分頁」）"); return; }
+  const mime=recMime(); chunks=[];
+  shotVideo=null;
+  if($("#recShot").checked){ shotVideo=document.createElement("video"); shotVideo.muted=true; shotVideo.playsInline=true; shotVideo.srcObject=stream; shotVideo.play().catch(()=>{}); }
+  $("#rec").classList.remove("hidden"); $("#recStage").innerHTML='<iframe sandbox="allow-scripts"></iframe>'; layoutRec();
+  try{ await $("#rec").requestFullscreen(); }catch(e){}   // 失敗時仍以滿版黑底容器代替
+  mr=new MediaRecorder(stream,Object.assign({videoBitsPerSecond:5000000},mime?{mimeType:mime}:{}));
+  mr.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+  mr.onstop=()=>{
+    stream.getTracks().forEach(t=>t.stop());
+    const mp4=(mr.mimeType||mime).includes("mp4");
+    if(chunks.length) dl(new Blob(chunks,{type:mp4?"video/mp4":"video/webm"}),`scene-${String(scenes[recIdx].scene_number).padStart(2,"0")}.${mp4?"mp4":"webm"}`);
+    if(shotVideo){ shotVideo.srcObject=null; shotVideo=null; }
+    mr=null; closeRec();
+  };
+  stream.getVideoTracks()[0].onended=stopRec;
+  await new Promise(r=>setTimeout(r,500));                 // 等瀏覽器提示列消失
+  layoutRec(); mr.start(); $("#recStage iframe").srcdoc=htmls[i];   // 從頭重播並開始錄
+  setTimeout(finishRec,recMs());
+}
+document.addEventListener("fullscreenchange",()=>{ if(!document.fullscreenElement&&recBusy&&mr&&!recEnding) stopRec(); });
+window.addEventListener("resize",layoutRec);
+
+/* init */
+$("#article").value=stored.article||"";
+["ratio","theme","pace"].forEach(k=>{ if(stored[k]) $("#"+k).value=stored[k]; });
+if(promptEdited&&stored.prompt){ $("#directorText").value=stored.prompt; syncPrompt(); } else { promptEdited=false; syncPrompt(); }
+$("#jsonIn").value=stored.jsonIn||(scenes.length?JSON.stringify(scenes,null,1):"");
+if(scenes.length){ renderCards(); $("#parseMsg").textContent=`已還原上次進度，共 ${scenes.length} 幕 ✓`; $("#parseMsg").className="msg msg-ok"; }
+$("#resetAll").onclick=()=>{
+  if(!confirm("確定要清空所有內容並開始新專案嗎？\n文章、設定、導演指令、腳本與已貼上的動畫程式碼都會被刪除，無法復原。")) return;
+  try{ localStorage.removeItem(KEY); }catch(e){}
+  scenes=[]; htmls={}; promptEdited=false;
+  ["#article","#jsonIn"].forEach(q=>$(q).value="");
+  ["#ratio","#theme","#pace"].forEach(q=>$(q).selectedIndex=0);
+  $("#cards").innerHTML=""; $("#previews").innerHTML=""; $("#parseMsg").textContent="";
+  $("#goStep3").classList.add("hidden"); $("#directorOut").classList.add("hidden");
+  syncPrompt(); go(1); toast("已清空，可以開始新專案了 ✓");
+};
+go([1,2,3].includes(tab)?tab:1);
+</script>
+</body>
+</html>
